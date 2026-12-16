@@ -82,7 +82,7 @@ class Runtime[C: Hashable = Hashable]:
             for item in items:
                 match item:
                     case m.Defer(watch, _):
-                        out.append(self._applied_once(watch, when, world, force))
+                        out.append(self._fire(watch, when, world, force))
                     case m.Watch():
                         own = world.for_watch(item)
                         outcome = self._watched(item, when, own, force)
@@ -113,21 +113,18 @@ class Runtime[C: Hashable = Hashable]:
 
     def _watched(self, watch: m.Watch[C], now: datetime, world: m.World, force: bool) -> m.Outcome[C]:
         if not watch.condition.holds(world):
-            if watch.delay and watch.cancel.holds(world):
-                return m.Cancel(watch)
-            else:
-                return m.Drop(watch)
+            return m.Cancel(watch) if watch.delay and watch.cancel.holds(world) else m.Drop(watch)
         if watch.delay:
             self._fired_at[watch] = now
             return m.Defer(watch, now + watch.delay)
-        return self._applied_once(watch, now, world, force)
+        if now - self._fired_at.get(watch, min_dt) < max(watch.cooldown, watch.delay):
+            return m.Cooldown(watch)
+        return self._fire(watch, now, world, force)
 
-    def _applied_once(self, watch: m.Watch[C], now: datetime, world: m.World, force: bool) -> m.Outcome[C]:
+    def _fire(self, watch: m.Watch[C], now: datetime, world: m.World, force: bool) -> m.Outcome[C]:
         commands = self._applied(watch.rule, now, world, force)
         if not commands:
             return m.Drop(watch)
-        if now - self._fired_at.get(watch, min_dt) < max(watch.cooldown, watch.delay):
-            return m.Cooldown(watch)
         self._fired_at[watch] = now
         return m.Report(watch, commands)
 

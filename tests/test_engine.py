@@ -135,13 +135,30 @@ def test_deferred_rechecks_its_conditions_when_run(runtime, clock):
     clock.move_to(T0)
     (deferred,) = runtime.evaluate([watch], read=read_from({"door": "open"}), force=True)
 
-    clock.move_to(T0 + timedelta(minutes=4, seconds=59))
-    assert runtime.evaluate([deferred], read=read_from({"ac": "on", "switch": "on"}), force=True) == (em.Cooldown(watch),)
-
     clock.move_to(T0 + timedelta(minutes=5))
     assert runtime.evaluate([deferred], read=read_from({"ac": "on", "switch": "on"}), force=True) == (
         em.Report(deferred.watch, commands=(em.Command(subject="light", value="on", tag=None),)),
     )
+
+
+def test_delayed_run_ignores_cooldown_from_its_defer(runtime, clock):
+    watch = em.Watch(OPEN, em.Rule((em.Step(em.Eq("ac", "on"), LIGHT),)), delay=timedelta(minutes=5), cooldown=timedelta(hours=1))
+
+    clock.move_to(T0)
+    (deferred,) = runtime.evaluate([watch], read=read_from({"door": "open"}), force=True)
+
+    clock.move_to(T0 + timedelta(minutes=5))
+    assert runtime.evaluate([deferred], read=read_from({"ac": "on"}), force=True) == (em.Report(deferred.watch, commands=(LIGHT,)),)
+
+
+def test_delayed_automation_fires_once_per_open_door(runtime, clock):
+    watch = em.Watch(OPEN, em.Rule((em.Step(em.And(), LIGHT),)), delay=timedelta(minutes=5), cancel=CLOSED)
+
+    clock.move_to(T0)
+    (deferred,) = runtime.evaluate([watch], read=read_from({"door": "open"}), force=True)
+
+    clock.move_to(T0 + timedelta(minutes=5))
+    assert runtime.evaluate([deferred], read=read_from({"door": "open"}), force=True) == (em.Report(deferred.watch, commands=(LIGHT,)),)
 
 
 def test_cooldown_silences_a_repeat_within_the_window(runtime, clock):
