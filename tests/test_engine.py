@@ -228,13 +228,13 @@ def test_evaluate_ignores_snapshots_under_other_keys(overriding_runtime):
     assert _gate(overriding_runtime, (cmd,), force=False) == (cmd,)
 
 
-def test_evaluate_records_bypass_into_override_snapshot_only(overriding_runtime):
+def test_evaluate_folds_bypass_into_all_snapshots(overriding_runtime):
     overriding_runtime.save_snapshot("s", em.SnapShot((em.Command("light", "off"),), T1))
     overriding_runtime.save_snapshot("other", em.SnapShot((), T1))
     cmd = em.Command("light", "on", tag=em.Always())
     assert _gate(overriding_runtime, (cmd,), force=False) == (cmd,)
     assert overriding_runtime.snapshots()["s"].routine == (cmd,)
-    assert overriding_runtime.snapshots()["other"].routine == ()
+    assert overriding_runtime.snapshots()["other"].routine == (cmd,)
 
 
 def test_apply_override_passes_all_when_no_snapshot_active(overriding_runtime):
@@ -249,13 +249,20 @@ def test_apply_override_suppresses_non_bypass_while_override_snapshot_active(ove
     assert overriding_runtime.snapshots()["s"].routine == ()
 
 
-def test_apply_override_records_bypass_into_override_snapshot_only(overriding_runtime):
+def test_apply_override_folds_bypass_into_all(overriding_runtime):
     overriding_runtime.save_snapshot("s", em.SnapShot((em.Command("light", "off"),), T1))
     overriding_runtime.save_snapshot("other", em.SnapShot((), T1))
     cmd = em.Command("light", "on", tag=em.Always())
     assert overriding_runtime.apply_override((cmd,)) == (cmd,)
     assert overriding_runtime.snapshots()["s"].routine == (cmd,)
-    assert overriding_runtime.snapshots()["other"].routine == ()
+    assert overriding_runtime.snapshots()["other"].routine == (cmd,)
+
+
+def test_bypass_folds_without_override_key(runtime):
+    runtime.save_snapshot("entrance_sensor", em.SnapShot((em.Command("light", "off"),), T1))
+    cmd = em.Command("light", "on", tag=em.Always())
+    assert runtime.apply_override((cmd,)) == (cmd,)
+    assert runtime.snapshots()["entrance_sensor"].routine == (cmd,)
 
 
 def test_apply_override_ignores_expired_and_other_snapshots(overriding_runtime, runtime):
