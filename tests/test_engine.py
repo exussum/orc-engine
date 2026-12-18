@@ -161,6 +161,22 @@ def test_delayed_automation_fires_once_per_open_door(runtime, clock):
     assert runtime.evaluate([deferred], read=read_from({"door": "open"}), force=True) == (em.Report(deferred.watch, commands=(LIGHT,)),)
 
 
+def test_delayed_watch_cools_down_from_defer(runtime, clock):
+    watch = em.Watch(OPEN, em.Rule((em.Step(em.And(), LIGHT),)), delay=timedelta(minutes=5), cooldown=timedelta(hours=1))
+    open_door = read_from({"door": "open"})
+
+    clock.move_to(T0)
+    (deferred,) = runtime.evaluate([watch], read=open_door, force=True)
+    clock.move_to(T0 + timedelta(minutes=5))
+    runtime.evaluate([deferred], read=open_door, force=True)
+
+    clock.move_to(T0 + timedelta(minutes=10))
+    assert runtime.evaluate([watch], read=open_door, force=True) == (em.Cooldown(watch),)
+
+    clock.move_to(T0 + timedelta(hours=1))
+    assert runtime.evaluate([watch], read=open_door, force=True) == (em.Defer(watch, T0 + timedelta(hours=1, minutes=5)),)
+
+
 def test_cooldown_silences_a_repeat_within_the_window(runtime, clock):
     watch = em.Watch(OPEN, em.Rule((em.Step(em.And(), LIGHT),)), cooldown=timedelta(seconds=10))
     open_door = read_from({"door": "open"})
