@@ -21,9 +21,15 @@ line-length = 150
 
 [tool.mypy]
 python_version = "3.14"
-files = ["src/orc_engine"]
+files = ["src/orc_engine", "tests"]
 disallow_untyped_defs = true
 disallow_incomplete_defs = true
+
+[[tool.mypy.overrides]]
+module = ["test_engine", "test_cast"]
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
+check_untyped_defs = true
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

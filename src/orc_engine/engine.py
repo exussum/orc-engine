@@ -7,13 +7,14 @@ cooldown, snapshot and last-read state, calls no scheduler, and starts no thread
 
 from collections import defaultdict
 from collections.abc import Callable, Hashable, Iterable
-from datetime import datetime, tzinfo, timezone
+from datetime import UTC, datetime, tzinfo
 from operator import eq
 from threading import RLock
+from typing import assert_never
 
 from orc_engine import model as m
 
-min_dt = datetime.min.replace(tzinfo=timezone.utc)
+min_dt = datetime.min.replace(tzinfo=UTC)
 
 
 class Runtime[C: Hashable = Hashable]:
@@ -21,7 +22,7 @@ class Runtime[C: Hashable = Hashable]:
         self,
         tz: tzinfo,
         *,
-        bypass: m.Condition = m.Always(),
+        bypass: m.Condition = m.ALWAYS,
         override_key: str | None = None,
         same: Callable[[m.Value, m.Value], bool] = eq,
     ) -> None:
@@ -79,7 +80,12 @@ class Runtime[C: Hashable = Hashable]:
                 out.append(command)
             return tuple(out)
 
-    def evaluate(self, items: Iterable[m.Item[C]], *, read: m.Read, force: bool, changes: Iterable[m.Change] = ()) -> tuple[m.Outcome[C], ...]:
+    def cooling_until(self, watch: m.Watch[C]) -> datetime | None:
+        with self._lock:
+            end = self._fired_at.get(watch, min_dt) + watch.cooldown
+            return end if datetime.now(self._tz) < end else None
+
+    def evaluate(self, items: Iterable[m.Item[C]], *, read: m.Read, changes: Iterable[m.Change] = ()) -> tuple[m.Outcome[C], ...]:
         with self._lock:
             world = WrappedWorld(self, read, changes)
             when = world.now()
@@ -87,25 +93,24 @@ class Runtime[C: Hashable = Hashable]:
             for item in items:
                 match item:
                     case m.Defer(watch, _):
-                        out.append(self._reported(watch, self._applied(watch.rule, when, world, force)))
+                        out.append(self._reported(watch, self._applied(watch.rule, world)))
                     case m.Watch():
                         own = world.for_watch(item)
-                        outcome = self._watched(item, when, own, force)
+                        outcome = self._watched(item, when, own)
                         match outcome:
                             case m.Cooldown():
                                 own.hold()
                             case _:
                                 own.release()
                         out.append(outcome)
-                    case m.Action(plain):
-                        rule = m.Rule(tuple(m.Step(m.And(), c) for c in plain))
-                        out.append(self._reported(item, self._applied(rule, when, world, force)))
+                    case m.Action(commands):
+                        out.append(self._reported(item, commands))
                     case m.Rule():
-                        out.append(self._reported(item, self._applied(item, when, world, force)))
+                        out.append(self._reported(item, self._applied(item, world)))
                     case m.Drop() | m.Cooldown():
                         pass
                     case _:
-                        raise Exception(f"Unexpected type: {item}")
+                        assert_never(item)
             world.commit()
             return tuple(out)
 
@@ -116,39 +121,30 @@ class Runtime[C: Hashable = Hashable]:
     def _reported(item: m.Source[C], commands: tuple[m.Command[m.Condition, C], ...]) -> m.Outcome[C]:
         return m.Report(item, commands) if commands else m.Drop(item)
 
-    def _watched(self, watch: m.Watch[C], now: datetime, world: m.World, force: bool) -> m.Outcome[C]:
+    def _watched(self, watch: m.Watch[C], now: datetime, world: m.World) -> m.Outcome[C]:
         if not watch.condition.holds(world):
-            return m.Cancel(watch) if watch.delay and watch.cancel.holds(world) else m.Drop(watch)
+            if not watch.delay or not watch.cancel.holds(world):
+                return m.Drop(watch)
+            if now < self._fired_at.get(watch, min_dt) + watch.delay:
+                self._fired_at.pop(watch)
+            return m.Cancel(watch)
         if now - self._fired_at.get(watch, min_dt) < watch.cooldown:
             return m.Cooldown(watch)
         if watch.delay:
             self._fired_at[watch] = now
             return m.Defer(watch, now + watch.delay)
-        return self._fire(watch, now, world, force)
+        return self._fire(watch, now, world)
 
-    def _fire(self, watch: m.Watch[C], now: datetime, world: m.World, force: bool) -> m.Outcome[C]:
-        commands = self._applied(watch.rule, now, world, force)
+    def _fire(self, watch: m.Watch[C], now: datetime, world: m.World) -> m.Outcome[C]:
+        commands = self._applied(watch.rule, world)
         if not commands:
             return m.Drop(watch)
         self._fired_at[watch] = now
         return m.Report(watch, commands)
 
-    def _applied(self, rule: m.Rule[C], now: datetime, world: m.World, force: bool) -> tuple[m.Command[m.Condition, C], ...]:
-        override_key = self._override_key
-        snapshot = self._snapshots.get(override_key) if override_key is not None else None
-        active = snapshot is not None and now <= snapshot.end
-        out: list[m.Command[m.Condition, C]] = []
-        for step in rule.steps:
-            if not step.holds(world):
-                continue
-            command = step.command
-            if not force:
-                if command.tag == self._bypass:
-                    self._fold(command, now)
-                elif active:
-                    continue
-            out.append(command)
-        return tuple(out)
+    @staticmethod
+    def _applied(rule: m.Rule[C], world: m.World) -> tuple[m.Command[m.Condition, C], ...]:
+        return tuple(step.command for step in rule.steps if step.holds(world))
 
 
 class WrappedWorld[C: Hashable = Hashable]:
