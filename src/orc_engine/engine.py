@@ -22,7 +22,7 @@ class Runtime[C: Hashable = Hashable]:
         self,
         tz: tzinfo,
         *,
-        bypass: m.Condition = m.ALWAYS,
+        bypass: m.Condition = m.Always(),  # noqa: B008
         override_key: str | None = None,
         same: Callable[[m.Value, m.Value], bool] = eq,
     ) -> None:

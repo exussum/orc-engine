@@ -76,10 +76,10 @@ def test_not_inverts():
     [
         (em.And(), True),
         (em.Or(), False),
-        (em.ALWAYS, True),
+        (em.Always(), True),
         (em.NEVER, False),
-        (em.Or(em.NEVER, em.ALWAYS), True),
-        (em.And(em.ALWAYS, em.NEVER), False),
+        (em.Or(em.NEVER, em.Always()), True),
+        (em.And(em.Always(), em.NEVER), False),
     ],
     ids=["empty-and", "empty-or", "always", "never", "or-any", "and-all"],
 )
@@ -287,7 +287,7 @@ def test_a_held_change_does_not_leak_into_rules(runtime, clock):
 
 def test_evaluate_ignores_override(overriding_runtime):
     overriding_runtime.save_snapshot("s", em.SnapShot((), T1))
-    commands = (em.Command("light", "on", tag=ALICE), em.Command("fan", "on", tag=em.ALWAYS))
+    commands = (em.Command("light", "on", tag=ALICE), em.Command("fan", "on", tag=em.Always()))
     action = em.Action(commands)
     assert overriding_runtime.evaluate([action], read=read_from({})) == (em.Report(action, commands),)
     assert overriding_runtime.snapshots()["s"].routine == ()

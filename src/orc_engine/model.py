@@ -50,9 +50,6 @@ class Always(Condition):
         return True
 
 
-ALWAYS = Always()
-
-
 @dataclass(frozen=True)
 class And(Condition):
     conditions: tuple[Condition, ...]
