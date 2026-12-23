@@ -2,11 +2,19 @@ default_language_version:
   python: python3.14
 
 repos:
-  - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.14.2
+  - repo: local
     hooks:
       - id: ruff-check
+        name: ruff check
+        entry: uv run --extra lint ruff check --force-exclude
+        language: system
+        types_or: [python, pyi]
+
       - id: ruff-format
+        name: ruff format
+        entry: uv run --extra lint ruff format --force-exclude
+        language: system
+        types_or: [python, pyi]
 
   - repo: local
     hooks:

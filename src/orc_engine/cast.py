@@ -18,8 +18,8 @@ _KEY32 = re.compile(r"[A-Za-z0-9_-]{43}=?")
 _HEX32 = re.compile(r"[0-9A-Fa-f]{64}")
 _FQDN_LABEL = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")  # 1-63 chars, no leading/trailing hyphen
 _ERR_PARAMS = "Invalid parameter {}={!r}"
-_ERR_MODULE = "Cannot load module {!r}: {}. Expected an importable module like 'orc.dal.mqtt.stub'."
-_ERR_FUNCTION = "Cannot load function {!r}: {}. Expected a fully qualified callable like 'orc.plugins.my_plugin'."
+_ERR_MODULE = "Cannot load module {!r}: {}. Expected an importable module like 'package.module'."
+_ERR_FUNCTION = "Cannot load function {!r}: {}. Expected a fully qualified callable like 'package.module.function'."
 _ERR_TIME = "Invalid time {!r}: expected HH:MM"
 
 
@@ -94,9 +94,12 @@ def instance[T](value: object, cls: type[T]) -> T:
 def resolve_function(value: str) -> Callable[..., Any]:
     try:
         module_path, fn_name = value.rsplit(".", 1)
-        return getattr(importlib.import_module(module_path), fn_name)  # nosemgrep: non-literal-import
+        fn: object = vars(importlib.import_module(module_path))[fn_name]  # nosemgrep: non-literal-import
     except Exception as exc:
         raise ValueError(_ERR_FUNCTION.format(value, exc)) from exc
+    if not callable(fn):
+        raise TypeError(_ERR_FUNCTION.format(value, "not callable"))
+    return fn
 
 
 def clock(value: str) -> time:
