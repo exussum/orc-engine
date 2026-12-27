@@ -5,7 +5,7 @@ performs the returned commands. `Runtime` reads the clock as `datetime.now(tz)`,
 cooldown, snapshot and last-read state, calls no scheduler, and starts no threads.
 """
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable, Hashable, Iterable
 from datetime import UTC, datetime, tzinfo
 from operator import eq
@@ -35,6 +35,7 @@ class Runtime[C: Hashable = Hashable]:
         self._previous: defaultdict[m.Subject, m.Value] = defaultdict(lambda: None)
         self._fired_at: dict[m.Watch[C], datetime] = {}
         self._held: defaultdict[m.Watch[C], dict[m.Subject, m.Value]] = defaultdict(dict)
+        self._count: Counter[m.Watch[C]] = Counter()  # times a device reported each watch's change, from the one it last ran for
 
         self._lock = RLock()
         self._override_key = override_key
@@ -121,15 +122,20 @@ class Runtime[C: Hashable = Hashable]:
     def _reported(item: m.Source[C], commands: tuple[m.Command[m.Condition, C], ...]) -> m.Outcome[C]:
         return m.Report(item, commands) if commands else m.Drop(item)
 
-    def _watched(self, watch: m.Watch[C], now: datetime, world: m.World) -> m.Outcome[C]:
+    def _watched(self, watch: m.Watch[C], now: datetime, world: WrappedWorld[C]) -> m.Outcome[C]:
         if not watch.condition.holds(world):
             if not watch.delay or not watch.cancel.holds(world):
                 return m.Drop(watch)
             if now < self._fired_at.get(watch, min_dt) + watch.delay:
                 self._fired_at.pop(watch)
             return m.Cancel(watch)
-        if now - self._fired_at.get(watch, min_dt) < watch.cooldown:
-            return m.Cooldown(watch)
+        cooling = now - self._fired_at.get(watch, min_dt) < watch.cooldown
+        if not cooling:
+            self._count[watch] = 0
+        if world.device_changed():
+            self._count[watch] += 1
+        if cooling:
+            return m.Cooldown(watch, self._count[watch])
         if watch.delay:
             self._fired_at[watch] = now
             return m.Defer(watch, now + watch.delay)
@@ -188,6 +194,11 @@ class WrappedWorld[C: Hashable = Hashable]:
 
     def commit(self) -> None:
         self._runtime._previous.update(self._seen)
+
+    def device_changed(self) -> bool:
+        """Whether a device just reported a change this watch asked about, rather than the engine finding it by reading."""
+        changes = [self._changes[subject] for subject in self._olds if subject in self._changes]
+        return any(not self._runtime._same(change.old, change.new) for change in changes)
 
     def hold(self) -> None:
         if self._watch is not None:

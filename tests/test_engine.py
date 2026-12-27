@@ -274,6 +274,39 @@ def test_a_change_during_cooldown_is_reported_after_it(runtime, clock):
     assert runtime.evaluate([watch], read=read_from(door)) == (em.Drop(watch),)
 
 
+def test_a_change_read_then_reported_counts_once(runtime):
+    watch = em.Watch(em.Changed(DOOR), em.Rule((em.Step(em.And(), LIGHT),)), cooldown=timedelta(seconds=10))
+    door = read_from({DOOR: "open"})
+    assert runtime.evaluate([watch], read=door) == (em.Report(watch, (LIGHT,)),)
+    assert runtime.evaluate([watch], read=door, changes=(em.Change(DOOR, "closed", "open"),)) == (em.Cooldown(watch, 1),)
+
+
+def test_a_repeat_during_cooldown_is_counted(runtime):
+    watch = em.Watch(em.Changed(DOOR), em.Rule((em.Step(em.And(), LIGHT),)), cooldown=timedelta(seconds=10))
+    opens = (em.Change(DOOR, "closed", "open"),)
+    assert runtime.evaluate([watch], read=read_from({}), changes=opens) == (em.Report(watch, (LIGHT,)),)
+    assert runtime.evaluate([watch], read=read_from({}), changes=opens) == (em.Cooldown(watch, 2),)
+
+
+def test_another_subject_changing_is_not_counted(runtime):
+    watch = em.Watch(em.Changed(DOOR), em.Rule((em.Step(em.And(), LIGHT),)), cooldown=timedelta(seconds=10))
+    door = read_from({DOOR: "open"})
+    opens = (em.Change(DOOR, "closed", "open"),)
+    runtime.evaluate([watch], read=door, changes=opens)
+    runtime.evaluate([watch], read=door, changes=opens)
+    assert runtime.evaluate([watch], read=door, changes=(em.Change(AC, "off", "on"),)) == (em.Cooldown(watch, 2),)
+
+
+def test_the_count_starts_over_when_the_rule_runs_again(runtime, clock):
+    watch = em.Watch(em.Changed(DOOR), em.Rule((em.Step(em.And(), LIGHT),)), cooldown=timedelta(seconds=10))
+    opens = (em.Change(DOOR, "closed", "open"),)
+    runtime.evaluate([watch], read=read_from({}), changes=opens)
+    runtime.evaluate([watch], read=read_from({}), changes=opens)
+    clock.move_to(T0 + timedelta(seconds=10))
+    runtime.evaluate([watch], read=read_from({}), changes=opens)
+    assert runtime.evaluate([watch], read=read_from({}), changes=opens) == (em.Cooldown(watch, 2),)
+
+
 def test_a_held_change_does_not_leak_into_rules(runtime, clock):
     watch = em.Watch(em.Changed(DOOR), em.Rule((em.Step(em.And(), LIGHT),)), cooldown=timedelta(seconds=10))
     rule = em.Rule((em.Step(em.Changed(DOOR), LIGHT),))
@@ -396,7 +429,7 @@ def test_a_held_value_wins_over_change(runtime, clock):
     runtime.evaluate([watch], read=read_from(door))
     clock.move_to(T0 + timedelta(seconds=5))
     door[DOOR] = "open"
-    assert runtime.evaluate([watch], read=read_from(door), changes=(em.Change(DOOR, "closed", "open"),)) == (em.Cooldown(watch),)
+    assert runtime.evaluate([watch], read=read_from(door), changes=(em.Change(DOOR, "closed", "open"),)) == (em.Cooldown(watch, 1),)
     clock.move_to(T0 + timedelta(seconds=10))
     assert runtime.evaluate([watch], read=read_from(door), changes=(em.Change(DOOR, "open", "open"),)) == (em.Report(watch, (LIGHT,)),)
 

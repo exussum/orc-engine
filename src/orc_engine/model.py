@@ -197,6 +197,7 @@ class Drop[C: Hashable = Hashable]:
 @dataclass(frozen=True)
 class Cooldown[C: Hashable = Hashable]:
     watch: Watch[C]
+    count: int = 0  # times a device reported the change, from the one the rule ran for: more than 1 is a repeat
 
 
 @dataclass(frozen=True)
